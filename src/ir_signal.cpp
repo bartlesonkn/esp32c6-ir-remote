@@ -71,6 +71,67 @@ void IrFileReader::close() {
   bufLen = bufPos = 0;
   hasPending = false;
   pendingName = "";
+  brand = "";
+}
+
+bool IrFileReader::seek(size_t pos) {
+  if (!f || !f.seek(pos)) return false;
+  bufLen = bufPos = 0;
+  hasPending = false;
+  brand = "";
+  return true;
+}
+
+void IrFileReader::scanBrands(std::vector<BrandSection>& out) {
+  out.clear();
+  if (!seek(0)) return;
+  static const char TAG[] = "# Brand:";
+  const size_t tagLen = sizeof(TAG) - 1;
+  // Byte-level scan: only lines that start with the tag are copied.
+  uint32_t filePos = 0;    // offset of buf[0]
+  bool lineStart = true;
+  int match = 0;           // chars of TAG matched at the start of this line
+  bool capturing = false;
+  uint32_t lineOffset = 0;
+  String name;
+  for (;;) {
+    const size_t n = f.read(reinterpret_cast<uint8_t*>(buf), sizeof(buf));
+    if (n == 0) break;
+    for (size_t i = 0; i < n; ++i) {
+      const char c = buf[i];
+      if (c == '\n') {
+        if (capturing) {
+          name.trim();
+          if (name.length()) out.push_back({name, lineOffset});
+        }
+        lineStart = true;
+        match = 0;
+        capturing = false;
+        name = "";
+        continue;
+      }
+      if (lineStart) {
+        lineOffset = filePos + i;
+        lineStart = false;
+        match = 0;
+      }
+      if (capturing) {
+        if (c != '\r' && name.length() < 40) name += c;
+      } else if (match >= 0 && (size_t)match < tagLen) {
+        if (c == TAG[match]) {
+          if ((size_t)++match == tagLen) capturing = true;
+        } else {
+          match = -1;  // not a brand line
+        }
+      }
+    }
+    filePos += n;
+  }
+  if (capturing) {
+    name.trim();
+    if (name.length()) out.push_back({name, lineOffset});
+  }
+  seek(0);
 }
 
 bool IrFileReader::readLine(String& line) {
@@ -99,13 +160,21 @@ bool IrFileReader::next(IrSignal& s, bool loadData) {
   bool haveName = false;
   if (hasPending) {
     s.name = pendingName;
+    s.brand = pendingBrand;
     haveName = true;
     hasPending = false;
   }
   String line;
   String protoName;
   while (readLine(line)) {
-    if (line.length() == 0 || line[0] == '#') continue;
+    if (line.length() == 0) continue;
+    if (line[0] == '#') {
+      if (line.startsWith("# Brand:")) {
+        brand = line.substring(8);
+        brand.trim();
+      }
+      continue;
+    }
     const int colon = line.indexOf(':');
     if (colon < 0) continue;
     String key = line.substring(0, colon);
@@ -125,10 +194,12 @@ bool IrFileReader::next(IrSignal& s, bool loadData) {
     if (key == "name") {
       if (haveName) {  // start of the next signal
         pendingName = val;
+        pendingBrand = brand;
         hasPending = true;
         break;
       }
       s.name = val;
+      s.brand = brand;
       haveName = true;
     } else if (!haveName) {
       continue;  // header lines (Filetype, Version)

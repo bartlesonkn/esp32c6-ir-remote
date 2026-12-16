@@ -52,4 +52,4 @@
 #define IR_RX_END_US      150000     // silence that ends a capture
 #define IR_MIN_TIMINGS    6          // ignore shorter bursts (noise)
 
-#define FW_VERSION        "1.0.1"
+#define FW_VERSION        "1.1.0"

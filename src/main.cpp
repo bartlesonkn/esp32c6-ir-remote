@@ -67,7 +67,6 @@ struct Menu {
 Screen screen = Screen::Main;
 Menu mainMenu, fileMenu, buttonMenu, learnMenu;
 String curDir;                     // directory shown in fileMenu
-String curFile;                    // .ir file shown in buttonMenu
 std::vector<uint16_t> buttonCounts;  // signals per button name in curFile
 IrSignal learned;                  // last captured signal
 String flash;                      // one-line status message
@@ -166,56 +165,141 @@ void drawFlashOverlay() {
 }
 
 // ---------------------------------------------------------------- file lists
+// A folder lists, in order: All_brands.ir, other .ir files, subfolders, then
+// the brands found in Brands.ir (a file with "# Brand: X" sections).
 
-void listDir(const String& dir, std::vector<String>& out) {
-  out.clear();
-  File root = LittleFS.open(dir);
-  if (!root || !root.isDirectory()) return;
-  for (File f = root.openNextFile(); f; f = root.openNextFile()) {
-    if (f.isDirectory()) continue;
-    String n = f.name();
-    const int slash = n.lastIndexOf('/');
-    if (slash >= 0) n = n.substring(slash + 1);
-    if (n.endsWith(".ir")) out.push_back(n.substring(0, n.length() - 3));
-  }
-  std::sort(out.begin(), out.end(), [](const String& a, const String& b) {
-    return strcasecmp(a.c_str(), b.c_str()) < 0;
-  });
-}
+struct Entry {
+  String path;      // file or folder
+  bool dir = false;
+  String brand;     // non-empty: only this brand's section of `path`
+  uint32_t offset = 0;
+};
+std::vector<Entry> fileEntries;  // parallel to fileMenu.items
+String rootDir;                  // top folder of the current browse
 
-void openDir(const String& dir, const String& title) {
-  curDir = dir;
-  fileMenu.reset(title);
-  listDir(dir, fileMenu.items);
-  screen = Screen::Files;
-  needRedraw = true;
-}
+static const char BRANDS_FILE[] = "Brands.ir";
 
-void openFile(const String& path, const String& title) {
-  // Show a loading screen; big library files take a moment to scan.
+void drawLoading(const String& title) {
   oled.clearBuffer();
   drawHeader(title);
   oled.setFont(FONT_SMALL);
   drawCentered(38, "Loading...");
   oled.sendBuffer();
+}
 
-  curFile = path;
-  buttonMenu.reset(title);
-  buttonCounts.clear();
-  IrFileReader r;
-  if (r.open(path.c_str())) {
-    IrSignal s;
-    while (r.next(s, false)) {
-      auto it = std::find(buttonMenu.items.begin(), buttonMenu.items.end(), s.name);
-      if (it == buttonMenu.items.end()) {
-        buttonMenu.items.push_back(s.name);
-        buttonCounts.push_back(1);
-      } else {
-        buttonCounts[it - buttonMenu.items.begin()]++;
+void listDir(const String& dir) {
+  fileMenu.items.clear();
+  fileEntries.clear();
+  File root = LittleFS.open(dir);
+  if (!root || !root.isDirectory()) return;
+  std::vector<String> files, dirs;
+  bool hasBrands = false;
+  for (File f = root.openNextFile(); f; f = root.openNextFile()) {
+    String n = f.name();
+    const int slash = n.lastIndexOf('/');
+    if (slash >= 0) n = n.substring(slash + 1);
+    if (f.isDirectory())
+      dirs.push_back(n);
+    else if (n == BRANDS_FILE)
+      hasBrands = true;
+    else if (n.endsWith(".ir"))
+      files.push_back(n.substring(0, n.length() - 3));
+  }
+  root.close();
+  auto byName = [](const String& x, const String& y) {
+    if (x == "All_brands") return true;
+    if (y == "All_brands") return false;
+    return strcasecmp(x.c_str(), y.c_str()) < 0;
+  };
+  std::sort(files.begin(), files.end(), byName);
+  std::sort(dirs.begin(), dirs.end(), byName);
+  for (const String& n : files) {
+    fileMenu.items.push_back(n);
+    fileEntries.push_back({dir + "/" + n + ".ir", false, "", 0});
+  }
+  for (const String& n : dirs) {
+    fileMenu.items.push_back(n + " >");
+    fileEntries.push_back({dir + "/" + n, true, "", 0});
+  }
+  if (hasBrands) {
+    const String path = dir + "/" + BRANDS_FILE;
+    IrFileReader r;
+    if (r.open(path.c_str())) {
+      std::vector<IrFileReader::BrandSection> brands;
+      r.scanBrands(brands);
+      r.close();
+      for (const auto& b : brands) {
+        fileMenu.items.push_back(b.name);
+        fileEntries.push_back({path, false, b.name, b.offset});
       }
     }
-    r.close();
   }
+}
+
+String baseName(const String& path) {
+  const int slash = path.lastIndexOf('/');
+  return slash >= 0 ? path.substring(slash + 1) : path;
+}
+
+void openDir(const String& dir, const String& title, const String& selectLabel = "") {
+  curDir = dir;
+  drawLoading(title);
+  fileMenu.reset(title);
+  listDir(dir);
+  for (size_t i = 0; i < fileMenu.items.size(); ++i) {  // restore the cursor
+    if (selectLabel.length() && fileMenu.items[i] == selectLabel) {
+      while ((size_t)fileMenu.sel != i) fileMenu.next();
+      break;
+    }
+  }
+  screen = Screen::Files;
+  needRedraw = true;
+}
+
+String rootTitle() { return rootDir == DIR_UNIVERSAL ? "Universal" : "My remotes"; }
+
+void dirBack() {
+  if (curDir == rootDir || curDir.lastIndexOf('/') <= 0) {
+    screen = Screen::Main;
+    needRedraw = true;
+    return;
+  }
+  const String child = baseName(curDir) + " >";
+  const String parent = curDir.substring(0, curDir.lastIndexOf('/'));
+  openDir(parent, parent == rootDir ? rootTitle() : baseName(parent), child);
+}
+
+Entry curEntry;  // what the button list was loaded from
+
+// Reads signals of an entry: the whole file, or only its brand section.
+template <typename F>
+void forEachSignal(const Entry& e, bool loadData, F&& fn) {
+  IrFileReader r;
+  if (!r.open(e.path.c_str())) return;
+  if (e.brand.length()) r.seek(e.offset);
+  IrSignal s;
+  while (r.next(s, loadData)) {
+    if (e.brand.length() && s.brand != e.brand) break;
+    if (!fn(s)) break;
+  }
+  r.close();
+}
+
+void openEntry(const Entry& e, const String& title) {
+  drawLoading(title);
+  curEntry = e;
+  buttonMenu.reset(title);
+  buttonCounts.clear();
+  forEachSignal(e, false, [](const IrSignal& s) {
+    auto it = std::find(buttonMenu.items.begin(), buttonMenu.items.end(), s.name);
+    if (it == buttonMenu.items.end()) {
+      buttonMenu.items.push_back(s.name);
+      buttonCounts.push_back(1);
+    } else {
+      buttonCounts[it - buttonMenu.items.begin()]++;
+    }
+    return true;
+  });
   screen = Screen::Buttons;
   needRedraw = true;
 }
@@ -241,31 +325,25 @@ void drawSending(const String& name, int done, int total) {
   oled.sendBuffer();
 }
 
-// Sends every signal named `name` in `path` (one for a normal remote, many for
-// a universal library). Any button press stops it.
-void sendByName(const String& path, const String& name, int total) {
-  IrFileReader r;
-  if (!r.open(path.c_str())) {
-    showFlash("Can't open file");
-    return;
-  }
+// Sends every signal named `name` in the current entry (one for a normal
+// remote, several for a brand or a universal library). Any button press stops it.
+void sendByName(const String& name, int total) {
   digitalWrite(LED_BUILTIN, HIGH);
   int done = 0;
   bool aborted = false;
-  IrSignal s;
   drawSending(name, 0, total);
-  while (r.next(s, true)) {
-    if (s.name != name) continue;
+  forEachSignal(curEntry, true, [&](const IrSignal& s) {
+    if (s.name != name) return true;
     if (!irTransmit(s)) Serial.printf("[ir] skipped unsupported signal: %s\n", s.describe().c_str());
     ++done;
     if (total > 1) drawSending(name, done, total);
     if ((digitalRead(PIN_BTN_UP) == LOW && !buttons.upStuck()) ||
         (digitalRead(PIN_BTN_SELECT) == LOW && !buttons.selectStuck())) {
       aborted = true;
-      break;
+      return false;
     }
-  }
-  r.close();
+    return done < total;  // brand/file sections: stop once all are sent
+  });
   digitalWrite(LED_BUILTIN, LOW);
   buttons.swallowUntilReleased();
   buttons.touch();
@@ -409,7 +487,7 @@ void serialCommand(String cmd) {
     if (cmd == "EOF") {
       putFile.close();
       Serial.println("[fs] saved");
-      if (screen == Screen::Files) openDir(curDir, fileMenu.title);
+      if (screen == Screen::Files) openDir(curDir, fileMenu.title);  // refresh
     } else {
       putFile.println(cmd);
     }
@@ -472,8 +550,14 @@ void handleEvent(BtnEvent ev) {
       if (ev == BtnEvent::Next) mainMenu.next();
       if (ev == BtnEvent::Select) {
         switch (mainMenu.sel) {
-          case 0: openDir(DIR_UNIVERSAL, "Universal"); break;
-          case 1: openDir(DIR_REMOTES, "My remotes"); break;
+          case 0:
+            rootDir = DIR_UNIVERSAL;
+            openDir(DIR_UNIVERSAL, "Universal");
+            break;
+          case 1:
+            rootDir = DIR_REMOTES;
+            openDir(DIR_REMOTES, "My remotes");
+            break;
           case 2: enterLearn(); break;
           case 3: screen = Screen::Info; break;
         }
@@ -482,10 +566,17 @@ void handleEvent(BtnEvent ev) {
 
     case Screen::Files:
       if (ev == BtnEvent::Next) fileMenu.next();
-      if (ev == BtnEvent::Back) screen = Screen::Main;
-      if (ev == BtnEvent::Select && !fileMenu.items.empty()) {
-        const String& n = fileMenu.items[fileMenu.sel];
-        openFile(curDir + "/" + n + ".ir", n);
+      if (ev == BtnEvent::Back) dirBack();
+      if (ev == BtnEvent::Select && !fileEntries.empty()) {
+        const Entry e = fileEntries[fileMenu.sel];
+        String label = fileMenu.items[fileMenu.sel];
+        if (e.dir) {
+          openDir(e.path, baseName(e.path));
+        } else {
+          // Brand lists show "TVs: Sony" so you know where you are.
+          if (e.brand.length()) label = baseName(curDir) + ": " + label;
+          openEntry(e, label);
+        }
       }
       break;
 
@@ -493,7 +584,7 @@ void handleEvent(BtnEvent ev) {
       if (ev == BtnEvent::Next) buttonMenu.next();
       if (ev == BtnEvent::Back) screen = Screen::Files;
       if (ev == BtnEvent::Select && !buttonMenu.items.empty())
-        sendByName(curFile, buttonMenu.items[buttonMenu.sel], buttonCounts[buttonMenu.sel]);
+        sendByName(buttonMenu.items[buttonMenu.sel], buttonCounts[buttonMenu.sel]);
       break;
 
     case Screen::LearnWait:

@@ -24,6 +24,7 @@
 
 struct IrSignal {
   String name;
+  String brand;  // from a "# Brand: X" comment above the signal, if any
   bool raw = false;
   // parsed
   IrProto proto = IrProto::Unknown;
@@ -45,8 +46,16 @@ class IrFileReader {
   // Reads the next signal. With loadData=false the raw timings are skipped
   // (fast scan for button names). Returns false at end of file.
   bool next(IrSignal& s, bool loadData = true);
-  size_t position() { return f ? f.position() : 0; }
+  // Jumps to a byte offset (e.g. a brand section found by scanBrands()).
+  bool seek(size_t pos);
   size_t size() { return f ? f.size() : 0; }
+
+  struct BrandSection {
+    String name;
+    uint32_t offset;  // start of the "# Brand:" line
+  };
+  // Lists the "# Brand: X" sections of the open file, in file order.
+  void scanBrands(std::vector<BrandSection>& out);
 
  private:
   bool readLine(String& line);
@@ -54,6 +63,8 @@ class IrFileReader {
   char buf[512];
   size_t bufLen = 0, bufPos = 0;
   String pendingName;
+  String pendingBrand;
+  String brand;
   bool hasPending = false;
 };
 

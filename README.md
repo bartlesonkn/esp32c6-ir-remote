@@ -2,9 +2,12 @@
 
 A pocket IR remote built on an **ESP32-C6 SuperMini**, a 128x64 I2C OLED, an IR receiver,
 an IR transmitter and two buttons. It reads and writes **Flipper Zero `.ir` files** and ships
-with the Flipper's universal remote libraries (TV, AC, audio, projector), so it can:
+with the Flipper's universal remote libraries plus per-brand codes from
+[Flipper-IRDB](https://github.com/Lucaslhm/Flipper-IRDB), so it can:
 
-- **Universal remotes**: blast every known Power / Vol / Mute code for TVs, ACs, soundbars and projectors
+- **Universal remotes**: pick a device type (TVs, ACs, Audio, Projectors, Fans, Streaming), then
+  either **All brands** (blast every known Power / Vol / Mute code) or **a specific brand**
+  (only that brand's codes, so it's quicker and doesn't hit other gear in the room)
 - **My remotes**: send buttons from any Flipper `.ir` file you copy onto it
 - **Learn**: capture a button from an existing remote, decode it (NEC, Samsung, Sony SIRC,
   RC5/RC6, Kaseikyo, RCA, Pioneer, or raw) and save it
@@ -33,7 +36,7 @@ changed in [`include/config.h`](include/config.h).
 | Button | Press | Hold |
 |---|---|---|
 | Up | next item | keep scrolling |
-| Select | open / send | back |
+| Select | open / send | back (one level up) |
 
 While a universal remote is sending (it can be hundreds of codes), press any button to stop.
 The screen turns off after 30 s and the board deep-sleeps after 5 min; press either button to wake.
@@ -74,8 +77,27 @@ Learned buttons are saved to `/remotes/Learned.ir` as `Button 1`, `Button 2`, â€
 `cat` the file, edit the `name:` lines, and `put` it back. Every received signal is also printed to
 the serial monitor in `.ir` format.
 
-To refresh the universal libraries from the latest Flipper firmware:
-`python tools/fetch_flipper_ir.py`
+### Universal remote files
+
+```
+data/universal/TVs/All_brands.ir     Flipper's universal TV library
+data/universal/TVs/Brands.ir         every brand, one "# Brand: X" section each
+data/universal/ACs/...  Audio/...  Projectors/...  Fans/...  Streaming/...
+```
+
+`Brands.ir` is a normal Flipper `.ir` file with a `# Brand: <name>` comment line
+before each brand's signals. The IR Deck turns those sections into the brand menu.
+They're kept in one file per category because LittleFS uses at least 4 KB per file,
+and hundreds of small brand files wouldn't fit.
+
+- Refresh `All_brands.ir` from the latest Flipper firmware: `python tools/fetch_flipper_ir.py`
+- Rebuild `Brands.ir` from Flipper-IRDB (and change which buttons are kept per category):
+  ```
+  git clone --depth 1 https://github.com/Lucaslhm/Flipper-IRDB /tmp/irdb
+  python tools/build_brand_libs.py /tmp/irdb
+  ```
+
+You can also add your own subfolders under `data/remotes/`; the menus follow the folder tree.
 
 ## Settings (`include/config.h`)
 
@@ -109,5 +131,6 @@ g++ -std=c++17 -Itest/host -Isrc test/host/test_protocols.cpp src/ir_protocols.c
 
 ## License
 
-GPL-3.0, because the protocol code and the universal remote files in `data/universal/` come from the
+GPL-3.0, because the protocol code and the `All_brands.ir` files come from the
 [Flipper Zero firmware](https://github.com/flipperdevices/flipperzero-firmware) (GPL-3.0).
+The `Brands.ir` files are built from [Flipper-IRDB](https://github.com/Lucaslhm/Flipper-IRDB) (CC0).

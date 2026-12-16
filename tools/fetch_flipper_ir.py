@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Refresh the universal remote libraries in data/universal from the Flipper Zero
+"""Refresh the "All brands" universal libraries in data/universal/<Category>/ from the Flipper Zero
 firmware repository (flipperdevices/flipperzero-firmware, GPL-3.0).
 
 Usage:  python tools/fetch_flipper_ir.py [branch]
@@ -13,12 +13,14 @@ import urllib.request
 BRANCH = sys.argv[1] if len(sys.argv) > 1 else "dev"
 BASE = ("https://raw.githubusercontent.com/flipperdevices/flipperzero-firmware/"
         f"{BRANCH}/applications/main/infrared/resources/infrared/assets/")
-FILES = ["tv.ir", "ac.ir", "audio.ir", "projector.ir"]
+# Flipper file -> category folder on the IR Deck
+FILES = {"tv.ir": "TVs", "ac.ir": "ACs", "audio.ir": "Audio", "projector.ir": "Projectors"}
 
-out = pathlib.Path(__file__).resolve().parent.parent / "data" / "universal"
-out.mkdir(parents=True, exist_ok=True)
-for name in FILES:
+root = pathlib.Path(__file__).resolve().parent.parent / "data" / "universal"
+for name, folder in FILES.items():
+    out = root / folder
+    out.mkdir(parents=True, exist_ok=True)
     with urllib.request.urlopen(BASE + name) as r:
         data = r.read()
-    (out / name).write_bytes(data)
-    print(f"{name}: {len(data)} bytes")
+    (out / "All_brands.ir").write_bytes(data)
+    print(f"{folder}/All_brands.ir: {len(data)} bytes")
