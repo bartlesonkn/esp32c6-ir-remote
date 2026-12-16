@@ -20,14 +20,13 @@ with the Flipper's universal remote libraries (TV, AC, audio, projector), so it 
 | IR receiver | VCC / GND | 3V3 / GND |
 | IR transmitter | S / signal | GPIO4 |
 | IR transmitter | VCC / GND | 3V3 / GND |
-| Button Up/Next | one leg | GPIO18, other leg to GND |
-| Button Select | one leg | GPIO3, other leg to GND |
-| Battery sense | divider midpoint | GPIO0 (10k from B+, 10k to GND) |
+| Button Up/Next | one leg | GPIO0, other leg to GND |
+| Button Select | one leg | GPIO1, other leg to GND |
+| Battery sense | divider midpoint | GPIO2 (10k from B+, 10k to GND) |
 | LiPo | + / - | B+ / B- pads |
 
 GPIO8 (RGB LED), GPIO9 (BOOT), GPIO12/13 (USB) and GPIO15 are left alone. All pins can be
-changed in [`include/config.h`](include/config.h). Keep Select on GPIO0-7 so it can wake the board,
-and the battery on GPIO0-6 (the ADC pins).
+changed in [`include/config.h`](include/config.h).
 
 ## Controls
 
@@ -37,7 +36,7 @@ and the battery on GPIO0-6 (the ADC pins).
 | Select | open / send | back |
 
 While a universal remote is sending (it can be hundreds of codes), press any button to stop.
-The screen turns off after 30 s and the board deep-sleeps after 5 min; press **Select** to wake (only GPIO0-7 can wake the C6, so Up on GPIO18 can't).
+The screen turns off after 30 s and the board deep-sleeps after 5 min; press either button to wake.
 
 ## Build and flash
 
