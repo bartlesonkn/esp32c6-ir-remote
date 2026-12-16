@@ -363,16 +363,15 @@ void setScreen(bool on) {
 
 void goToSleep() {
 #if DEEP_SLEEP_MS > 0
-  Serial.println("[pwr] deep sleep, press a button to wake");
+  Serial.println("[pwr] deep sleep, press Select to wake");
   Serial.flush();
   oled.setPowerSave(1);
   irhw::stopListening();
-  const uint64_t mask = (1ULL << PIN_BTN_UP) | (1ULL << PIN_BTN_SELECT);
+  // Only LP GPIOs (0-7) can wake the C6 from deep sleep, so wake is on Select only.
+  const uint64_t mask = 1ULL << PIN_BTN_SELECT;
 #if SOC_RTCIO_INPUT_OUTPUT_SUPPORTED
-  for (gpio_num_t g : {(gpio_num_t)PIN_BTN_UP, (gpio_num_t)PIN_BTN_SELECT}) {
-    rtc_gpio_pullup_en(g);
-    rtc_gpio_pulldown_dis(g);
-  }
+  rtc_gpio_pullup_en((gpio_num_t)PIN_BTN_SELECT);
+  rtc_gpio_pulldown_dis((gpio_num_t)PIN_BTN_SELECT);
 #endif
   esp_sleep_enable_ext1_wakeup_io(mask, ESP_EXT1_WAKEUP_ANY_LOW);
   esp_deep_sleep_start();

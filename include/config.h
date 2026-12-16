@@ -8,9 +8,10 @@
 #define PIN_OLED_SCL      7
 #define PIN_IR_RX         5   // IR receiver module OUT (active low, idles high)
 #define PIN_IR_TX         4   // IR transmitter module signal / S pin
-#define PIN_BTN_UP        0   // Up / Next  -> GND, internal pull-up
-#define PIN_BTN_SELECT    1   // Select     -> GND, internal pull-up
-#define PIN_BATTERY       2   // Midpoint of a 1:1 divider from B+ to GND
+#define PIN_BTN_UP        18  // Up / Next  -> GND, internal pull-up
+#define PIN_BTN_SELECT    3   // Select     -> GND, internal pull-up. Must be GPIO0-7 (LP GPIO)
+                              // because it wakes the board from deep sleep.
+#define PIN_BATTERY       0   // Midpoint of a 1:1 divider from B+ to GND (ADC1, GPIO0-6 only)
 
 // ---------------- Display ----------------
 // 0 = SSD1306 (most 0.96" modules), 1 = SH1106 (most 1.3" modules).
@@ -36,7 +37,7 @@
 
 // ---------------- Power saving ----------------
 #define SCREEN_OFF_MS     30000UL    // 0 = never turn the screen off
-#define DEEP_SLEEP_MS     300000UL   // 0 = never deep sleep. Wakes on either button.
+#define DEEP_SLEEP_MS     300000UL   // 0 = never deep sleep. Wakes on the Select button.
 
 // ---------------- Storage paths (LittleFS) ----------------
 #define DIR_UNIVERSAL     "/universal"
