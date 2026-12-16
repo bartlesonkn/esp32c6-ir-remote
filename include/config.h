@@ -33,6 +33,10 @@
 #define LONG_PRESS_MS     600    // hold Select this long to go back
 #define REPEAT_DELAY_MS   450    // hold Up this long to start auto-scrolling
 #define REPEAT_RATE_MS    120
+#define BTN_DEBOUNCE_MS   40
+// A button that reads "pressed" for longer than this is treated as stuck or
+// mis-wired and ignored until it reads released again.
+#define BTN_STUCK_MS      4000
 
 // ---------------- Power saving ----------------
 #define SCREEN_OFF_MS     30000UL    // 0 = never turn the screen off
@@ -48,4 +52,4 @@
 #define IR_RX_END_US      150000     // silence that ends a capture
 #define IR_MIN_TIMINGS    6          // ignore shorter bursts (noise)
 
-#define FW_VERSION        "1.0.0"
+#define FW_VERSION        "1.0.1"

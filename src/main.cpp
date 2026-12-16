@@ -259,7 +259,8 @@ void sendByName(const String& path, const String& name, int total) {
     if (!irTransmit(s)) Serial.printf("[ir] skipped unsupported signal: %s\n", s.describe().c_str());
     ++done;
     if (total > 1) drawSending(name, done, total);
-    if (digitalRead(PIN_BTN_UP) == LOW || digitalRead(PIN_BTN_SELECT) == LOW) {
+    if ((digitalRead(PIN_BTN_UP) == LOW && !buttons.upStuck()) ||
+        (digitalRead(PIN_BTN_SELECT) == LOW && !buttons.selectStuck())) {
       aborted = true;
       break;
     }
@@ -346,7 +347,8 @@ void drawInfo() {
   snprintf(b, sizeof(b), "Storage %u/%u KB", (unsigned)(LittleFS.usedBytes() / 1024),
            (unsigned)(LittleFS.totalBytes() / 1024));
   oled.drawStr(0, 36, b);
-  snprintf(b, sizeof(b), "Learned: %d buttons", irFileCount(LEARNED_FILE));
+  snprintf(b, sizeof(b), "Btn Up:%s Sel:%s", buttons.upDown() ? "DOWN" : "up",
+           buttons.selectDown() ? "DOWN" : "up");
   oled.drawStr(0, 48, b);
   snprintf(b, sizeof(b), "IR Deck v%s", FW_VERSION);
   oled.drawStr(0, 60, b);
@@ -533,6 +535,16 @@ void render() {
     case Screen::Info: drawInfo(); break;
   }
   drawFlashOverlay();
+  if (buttons.upStuck() || buttons.selectStuck()) {
+    oled.setFont(FONT_SMALL);
+    oled.setDrawColor(0);
+    oled.drawBox(0, 0, 128, HEADER_H - 1);
+    oled.setDrawColor(1);
+    char w[28];
+    snprintf(w, sizeof(w), "%s BTN STUCK (GPIO%d)", buttons.upStuck() ? "UP" : "SEL",
+             buttons.upStuck() ? PIN_BTN_UP : PIN_BTN_SELECT);
+    oled.drawStr(0, 9, w);
+  }
   oled.sendBuffer();
 }
 
@@ -552,6 +564,10 @@ void setup() {
   drawCentered(46, "v" FW_VERSION);
   oled.sendBuffer();
 
+  // Deep-sleep wake leaves the button pins routed to the low-power IO block;
+  // hand them back to the normal GPIO matrix so digitalRead() sees them.
+  rtc_gpio_deinit((gpio_num_t)PIN_BTN_UP);
+  rtc_gpio_deinit((gpio_num_t)PIN_BTN_SELECT);
   buttons.begin(PIN_BTN_UP, PIN_BTN_SELECT);
   battery::begin();
 
@@ -591,7 +607,7 @@ void loop() {
 
   // Periodic refresh for the battery icon, animations and flash messages.
   static uint32_t lastDraw = 0;
-  const uint32_t period = (screen == Screen::LearnWait) ? 200 : 1000;
+  const uint32_t period = (screen == Screen::LearnWait || screen == Screen::Info) ? 200 : 1000;
   if (flash.length() && (int32_t)(millis() - flashUntil) > 0) needRedraw = true;
   if (screenOn && (needRedraw || millis() - lastDraw > period)) {
     render();
