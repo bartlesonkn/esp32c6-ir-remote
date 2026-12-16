@@ -355,24 +355,25 @@ void sendByName(const String& name, int total) {
   needRedraw = true;
 }
 
-// Blinks the IR LED (38 kHz bursts, 4 per second) for 10 s. IR is invisible to
-// the eye but shows up as a flashing light through most phone cameras.
+// Lights the IR LED (38 kHz carrier) for 1 s, off for 0.5 s, for about 10 s.
+// IR is invisible to the eye but shows up as a light through most phone cameras.
 void testIrLed() {
-  oled.clearBuffer();
-  drawHeader("Test IR LED");
-  oled.setFont(FONT_SMALL);
-  drawCentered(28, "Look at the IR LED");
-  drawCentered(40, "through a phone camera");
-  drawCentered(52, "It should flash");
-  drawCentered(63, "any button = stop");
-  oled.sendBuffer();
   digitalWrite(LED_BUILTIN, HIGH);
-  static const uint32_t burst[] = {120000};  // 120 ms of carrier
-  const uint32_t start = millis();
+  static const uint32_t burst[] = {1000000};  // 1 s of carrier
   bool stop = false;
-  while (!stop && millis() - start < 10000) {
+  for (int round = 0; round < 7 && !stop; ++round) {
+    oled.clearBuffer();
+    drawHeader("Test IR LED");
+    oled.setFont(FONT_SMALL);
+    drawCentered(26, "Look at the IR LED");
+    drawCentered(38, "with a phone camera:");
+    drawCentered(50, "1 s on, 0.5 s off");
+    char b[24];
+    snprintf(b, sizeof(b), "blink %d of 7", round + 1);
+    drawCentered(63, b);
+    oled.sendBuffer();
     irhw::sendRaw(burst, 1, 38000, 0.33f);
-    for (int i = 0; i < 13 && !stop; ++i) {  // ~130 ms off
+    for (int i = 0; i < 50 && !stop; ++i) {  // 0.5 s off
       delay(10);
       stop = digitalRead(PIN_BTN_UP) == LOW || digitalRead(PIN_BTN_SELECT) == LOW;
     }
