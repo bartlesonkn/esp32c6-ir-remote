@@ -72,7 +72,8 @@ IrSignal learned;                  // last captured signal
 String flash;                      // one-line status message
 uint32_t flashUntil = 0;
 
-const char* MAIN_ITEMS[] = {"Universal remotes", "My remotes", "Learn new button", "Device info"};
+const char* MAIN_ITEMS[] = {"Universal remotes", "My remotes", "Learn new button", "Test IR LED",
+                            "Device info"};
 
 // ---------------------------------------------------------------- helpers
 
@@ -334,7 +335,10 @@ void sendByName(const String& name, int total) {
   drawSending(name, 0, total);
   forEachSignal(curEntry, true, [&](const IrSignal& s) {
     if (s.name != name) return true;
-    if (!irTransmit(s)) Serial.printf("[ir] skipped unsupported signal: %s\n", s.describe().c_str());
+    if (irTransmit(s))
+      Serial.printf("[ir] sent %s: %s\n", s.name.c_str(), s.describe().c_str());
+    else
+      Serial.printf("[ir] skipped unsupported signal: %s\n", s.describe().c_str());
     ++done;
     if (total > 1) drawSending(name, done, total);
     if ((digitalRead(PIN_BTN_UP) == LOW && !buttons.upStuck()) ||
@@ -348,6 +352,34 @@ void sendByName(const String& name, int total) {
   buttons.swallowUntilReleased();
   buttons.touch();
   if (aborted) showFlash("Stopped");
+  needRedraw = true;
+}
+
+// Blinks the IR LED (38 kHz bursts, 4 per second) for 10 s. IR is invisible to
+// the eye but shows up as a flashing light through most phone cameras.
+void testIrLed() {
+  oled.clearBuffer();
+  drawHeader("Test IR LED");
+  oled.setFont(FONT_SMALL);
+  drawCentered(28, "Look at the IR LED");
+  drawCentered(40, "through a phone camera");
+  drawCentered(52, "It should flash");
+  drawCentered(63, "any button = stop");
+  oled.sendBuffer();
+  digitalWrite(LED_BUILTIN, HIGH);
+  static const uint32_t burst[] = {120000};  // 120 ms of carrier
+  const uint32_t start = millis();
+  bool stop = false;
+  while (!stop && millis() - start < 10000) {
+    irhw::sendRaw(burst, 1, 38000, 0.33f);
+    for (int i = 0; i < 13 && !stop; ++i) {  // ~130 ms off
+      delay(10);
+      stop = digitalRead(PIN_BTN_UP) == LOW || digitalRead(PIN_BTN_SELECT) == LOW;
+    }
+  }
+  digitalWrite(LED_BUILTIN, LOW);
+  buttons.swallowUntilReleased();
+  buttons.touch();
   needRedraw = true;
 }
 
@@ -559,7 +591,8 @@ void handleEvent(BtnEvent ev) {
             openDir(DIR_REMOTES, "My remotes");
             break;
           case 2: enterLearn(); break;
-          case 3: screen = Screen::Info; break;
+          case 3: testIrLed(); break;
+          case 4: screen = Screen::Info; break;
         }
       }
       break;
